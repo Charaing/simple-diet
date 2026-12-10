@@ -78,6 +78,13 @@ body{padding-bottom:180px}
 .plan .item.done .n,.plan .item.done .g,.plan .item.done .kc{color:var(--sub);text-decoration:line-through;text-decoration-thickness:1.5px}
 .quick{display:flex;align-items:center;gap:14px;padding:13px 0;width:100%;color:var(--sub);font-size:17px;text-align:left}
 .quick .cb{border-style:dashed}
+.nt{display:flex;align-items:center;gap:10px;padding:8px 4px}
+.nt .l{flex:1;font-size:16px;font-weight:600}
+.nt .l small{display:block;font-size:12px;color:var(--sub);font-weight:500}
+.nt input[type=time]{width:auto;padding:8px 10px;border-radius:10px;font-variant-numeric:tabular-nums}
+.sw{position:relative;width:46px;height:28px;flex:none;border-radius:99px;background:var(--fill);transition:background .15s}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--sub);transition:transform .15s,background .15s}
+.sw.on{background:var(--fg)}.sw.on::after{transform:translateX(18px);background:var(--bg)}
 .plan .mh{display:flex;justify-content:space-between;align-items:baseline;padding:2px 0 4px}
 .plan .mh b{font-size:15px;font-weight:700}
 .fab{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);width:calc(100% - 32px);max-width:448px;height:58px;border-radius:18px;background:var(--fg);color:var(--bg);font-size:17px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.25)}
@@ -260,6 +267,14 @@ input,select,textarea{font-size:max(16px,1em)}
     </div>
     <div class="hint" style="margin-top:-6px;margin-bottom:18px">체중은 메인 화면의 체중 기록에서 바꿔요.</div>
     <div class="f"><label>화면</label><div class="seg" id="setTheme"><button data-v="dark">다크</button><button data-v="light">라이트</button></div></div>
+    <div class="f"><label>평일 점심 학교 급식</label><div class="seg" id="setLunch"><button data-v="on">자동으로 넣기</button><button data-v="off">안 넣기</button></div>
+      <div class="unitIn" style="margin-top:8px"><input id="setLunchK" type="number" inputmode="numeric" class="num"><span>kcal</span></div>
+      <div class="hint">월~금 점심 계획에 넣고 먹은 걸로 체크해요. 안 먹은 날은 계획에서 눌러서 지우면 돼요.</div></div>
+    <div class="f"><label>알림</label>
+      <div id="ntList"></div>
+      <div class="hint" id="ntMsg"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="ghost alt" id="ntOn" style="flex:1">알림 켜기</button><button class="ghost alt" id="ntTest" style="flex:1">테스트 알림</button></div>
+    </div>
     <div class="f" id="myWrap"><label>내 음식</label><div id="myList"></div></div>
   </div>
   <button class="cta" id="setOk">저장</button>
@@ -290,9 +305,11 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const KEY='simple-diet-v2';
 let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch{}
 S=Object.assign({profile:null,weights:{},log:{},plan:{},my:[],theme:'dark'},S||{});
+S.lunch??={on:true,kcal:800,from:null};S.lunchSkip??={};
+S.notif??={on:false,items:{아침:{on:true,t:'07:30'},점심:{on:true,t:'12:00'},저녁:{on:true,t:'18:30'},정리:{on:true,t:'21:00'},체중:{on:false,t:'08:00'}}};
 let tab='vToday';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{};schedSync();};
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const fmt=n=>Math.round(n).toLocaleString('ko-KR');
@@ -309,11 +326,24 @@ function weightFor(k){
 }
 function bmr(p,kg){return p&&kg?Math.round(10*kg+6.25*p.h-5*p.age+(p.sex==='male'?5:-161)):0;}
 
+/* ---------- 평일 점심 학교 급식 ---------- */
+const isWeekday=k=>{const w=new Date(k+'T00:00').getDay();return w>0&&w<6;};
+function ensureLunch(k){ // 평일이면 점심 계획에 '학교 급식'을 넣고, 그날이 되면 먹은 걸로 체크
+  const L=S.lunch,today=ymd(new Date());
+  if(!L.from)L.from=today; // 이 기능을 처음 켠 날부터만 (지난 기록은 안 건드림)
+  if(!L.on||k<L.from||!isWeekday(k)||S.lunchSkip[k])return false;
+  const P=(S.plan[k]??=[]);let p=P.find(x=>x.auto),ch=false;
+  if(!p){p={id:uid(),name:'학교 급식',brand:'',unit:'인분',per:1,pk:L.kcal,qty:1,kcal:L.kcal,meal:'점심',auto:true,done:false};P.push(p);ch=true;}
+  if(k<=today&&!p.autoDone){p.autoDone=true;ch=true;if(!p.done){p.done=true;(S.log[k]??=[]).push(logItem(p));}}
+  return ch;
+}
+
 /* ---------- 메인 ---------- */
 function render(){
   document.documentElement.classList.toggle('light',S.theme==='light');
   $('meta[name=theme-color]').content=S.theme==='light'?'#f2f3f5':'#0b0b0c';
   const k=ymd(cur),now=new Date(),today=ymd(now),wd='일월화수목금토'[cur.getDay()];
+  if(ensureLunch(k)|ensureLunch(today))save();
   const off=d=>{const x=new Date(now);x.setDate(x.getDate()+d);return ymd(x);};
   $('#day').textContent=k===today?'오늘':k===off(1)?'내일':k===off(-1)?'어제':`${cur.getMonth()+1}월 ${cur.getDate()}일 (${wd})`;
   // 계획 탭은 앞으로 14일까지 미리 짤 수 있고, 오늘 탭은 오늘까지만
@@ -550,6 +580,7 @@ $('#fDel').onclick=()=>{
   const k=ymd(cur);
   if(F.mode==='plan'){
     const [p]=S.plan[k].splice(F.edit,1);if(!S.plan[k].length)delete S.plan[k];
+    if(p.auto)S.lunchSkip[k]=1; // 그날 급식 안 먹음 → 다시 안 넣음
     if(p.done&&S.log[k]){S.log[k]=S.log[k].filter(x=>x.pid!==p.id);if(!S.log[k].length)delete S.log[k];}
   }else{
     const [x]=S.log[k].splice(F.edit,1);if(!S.log[k].length)delete S.log[k];
@@ -589,7 +620,7 @@ $('#wOk').onclick=()=>{const v=parseFloat($('#wIn').value);if(!(v>20&&v<400))ret
 $('#wIn').onkeydown=e=>{if(e.key==='Enter')$('#wOk').click();};
 
 /* ---------- 설정 ---------- */
-let setSex,setTheme;
+let setSex,setTheme,setLunch;
 function renderMy(){
   const box=$('#myList');box.innerHTML='';$('#myWrap').style.display=S.my.length?'':'none';
   S.my.forEach((m,i)=>{const r=document.createElement('div');r.className='row';r.style.padding='10px 4px';
@@ -599,10 +630,80 @@ function renderMy(){
 $('#openSet').onclick=()=>{
   const p=S.profile;setSex=p.sex;setTheme=S.theme;
   seg('#setSex',setSex,v=>setSex=v);seg('#setTheme',setTheme,v=>{setTheme=v;S.theme=v;render();});
-  $('#setAge').value=p.age;$('#setH').value=p.h;renderMy();open('#sSet');
+  $('#setAge').value=p.age;$('#setH').value=p.h;renderMy();
+  setLunch=S.lunch.on?'on':'off';seg('#setLunch',setLunch,v=>setLunch=v);$('#setLunchK').value=S.lunch.kcal;
+  renderNt();open('#sSet');
 };
 $('#setOk').onclick=()=>{const age=+$('#setAge').value,h=+$('#setH').value;if(!(age>0&&h>0))return;
-  S.profile={sex:setSex,age,h};S.theme=setTheme;save();open(null);render();};
+  S.profile={sex:setSex,age,h};S.theme=setTheme;
+  const lk=Math.round(+$('#setLunchK').value)||800,today=ymd(new Date());
+  S.lunch.on=setLunch==='on';
+  if(!S.lunch.on)for(const [k,P] of Object.entries(S.plan))if(k>today){ // 끄면 내일부터 급식 빼기
+    S.plan[k]=P.filter(x=>!x.auto);if(!S.plan[k].length)delete S.plan[k];}
+  if(lk!==S.lunch.kcal){S.lunch.kcal=lk; // 오늘부터 급식 칼로리 바꾸기
+    for(const [k,P] of Object.entries(S.plan))if(k>=today)for(const x of P)if(x.auto){Object.assign(x,{pk:lk,kcal:lk});const L=S.log[k]||[],j=L.findIndex(y=>y.pid===x.id);if(j>=0)L[j]=logItem(x);}}
+  save();open(null);render();};
+
+/* ---------- 알림 (Web Push, Cloudflare Worker가 정해둔 시간에 보냄) ---------- */
+const VAPID_PUB='BMsitc3RRMPlWk4LIMDr_MetapB6KJsBpJoOI2yTWd-MsCmh15Fkp6EkJTKwunVA1M_-Q_YH-v3KWvVU8AE02M0';
+const NT=[['아침','아침 계획'],['점심','점심 계획'],['저녁','저녁 계획'],['정리','하루 정리','오늘 먹은 칼로리'],['체중','체중 기록','기록 안 한 날만']];
+const b64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');const b=atob(s+'='.repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0));};
+const ntSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+async function ntSub(){if(!ntSupported())return null;const r=await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null;}
+function renderNt(msg){
+  const box=$('#ntList');box.innerHTML='';
+  for(const [key,label,sub] of NT){
+    const it=S.notif.items[key];const r=document.createElement('div');r.className='nt';
+    r.innerHTML=`<div class="l">${label}${sub?`<small>${sub}</small>`:''}</div><input type="time" value="${it.t}"><button class="sw${it.on?' on':''}" aria-label="${label} 알림"></button>`;
+    r.querySelector('input').onchange=e=>{if(e.target.value){it.t=e.target.value;save();}};
+    r.querySelector('.sw').onclick=e=>{it.on=!it.on;e.currentTarget.classList.toggle('on',it.on);save();};
+    box.appendChild(r);
+  }
+  $('#ntOn').textContent=S.notif.on?'알림 끄기':'알림 켜기';$('#ntTest').style.display=S.notif.on?'':'none';
+  $('#ntMsg').innerHTML=msg??(S.notif.on?'켜져 있어요. 시간은 바꾸면 바로 반영돼요.':
+    !ntSupported()&&isIOS&&!standalone?'아이폰은 Safari 공유 → <b>홈 화면에 추가</b>한 앱에서 알림을 켤 수 있어요.':
+    !ntSupported()?'이 브라우저는 알림을 지원하지 않아요.':'앱을 꺼놔도 정해둔 시간에 알림이 와요.');
+}
+function syncBody(sub){ // 오늘부터 2주치 계획·먹은 칼로리를 Worker에 보내 알림 내용으로 씀
+  const days={},d=new Date();
+  for(let i=0;i<15;i++){const k=ymd(d),w=weightFor(k),P=S.plan[k]||[];
+    days[k]={eaten:(S.log[k]||[]).reduce((a,b)=>a+b.kcal,0),goal:bmr(S.profile,w&&w.kg),w:S.weights[k]!=null,
+      plan:P.map(p=>[p.meal||'',p.name,f1(p.qty)+p.unit,p.kcal,!!p.done])};
+    d.setDate(d.getDate()+1);}
+  return JSON.stringify({sub,tz:-new Date().getTimezoneOffset(),items:S.notif.items,days});
+}
+async function syncNow(){
+  if(!S.notif.on)return;const sub=await ntSub();if(!sub)return;
+  const r=await fetch(DS_WORKER+'/api/push/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:syncBody(sub.toJSON())});
+  if(!r.ok)throw new Error('sync '+r.status);
+}
+let syncT;function schedSync(){if(!S||!S.notif||!S.notif.on)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow().catch(()=>{}),1500);}
+$('#ntOn').onclick=async()=>{
+  const b=$('#ntOn');b.disabled=true;
+  try{
+    if(S.notif.on){ // 끄기
+      const sub=await ntSub();
+      if(sub){await fetch(DS_WORKER+'/api/push/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>{});await sub.unsubscribe().catch(()=>{});}
+      S.notif.on=false;save();renderNt();return;
+    }
+    if(!ntSupported())return renderNt();
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted')return renderNt('알림이 차단돼 있어요. 브라우저나 폰 설정에서 이 앱의 알림을 허용해 주세요.');
+    const reg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
+    const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID_PUB)});
+    S.notif.on=true;save();await syncNow();renderNt();
+  }catch(e){renderNt('알림을 켜지 못했어요. ('+(e.message||e)+')');}
+  finally{b.disabled=false;}
+};
+$('#ntTest').onclick=async()=>{
+  const sub=await ntSub();if(!sub)return renderNt('알림 등록이 풀렸어요. 껐다가 다시 켜 주세요.');
+  try{await syncNow();const r=await fetch(DS_WORKER+'/api/push/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint})});
+    renderNt(r.ok?'테스트 알림을 보냈어요. 몇 초 안에 와요.':'테스트 알림을 보내지 못했어요. ('+r.status+')');}
+  catch(e){renderNt('테스트 알림을 보내지 못했어요.');}
+};
+if(S.notif.on&&ntSupported())navigator.serviceWorker.register('sw.js').then(()=>schedSync()).catch(()=>{});
 
 /* ---------- 처음 설정 ---------- */
 let oSex='male';

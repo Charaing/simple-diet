@@ -30,3 +30,10 @@ npx wrangler deploy
 
 - 앱에서 검색할 때만 칼로리 사전에 한 번씩 물어보고, 같은 검색은 하루 동안 캐시해요.
 - `https://charaing.github.io` 와 `localhost` 에서 연 앱만 쓸 수 있게 막아뒀어요. 다른 주소에서 쓰려면 `worker.js` 의 `ALLOW` 에 추가하세요.
+
+## 알림 (Web Push)
+
+- 앱 설정에서 알림을 켜면 기기 정보와 알림 시간, 2주치 계획이 이 Worker의 KV(`PUSH`, 키 `subs`)에 저장돼요.
+- 1분마다(cron) 정한 시간이 된 알림을 보내요. 보낼 때 VAPID 서명 + aes128gcm 암호화(`push.js`).
+- VAPID 비밀키는 저장소에 없고 Worker secret `VAPID_JWK`(JWK JSON)에 있어요. 공개키는 `index.html`의 `VAPID_PUB`.
+- 키를 새로 만들면 둘 다 바꾸고, 기기마다 알림을 껐다 켜야 해요.
